@@ -39,6 +39,12 @@ button:hover{background:light-dark(#e8eaed,#3c4043);color:var(--ink)}
 button:focus-visible{outline:2px solid var(--acc)}
 button svg{width:22px;height:22px;fill:currentColor}
 #coe{font-size:12px;color:var(--coe)}
+.bar .left{display:flex;align-items:center;gap:10px;min-width:0}
+.coebtn{width:auto;height:36px;border-radius:18px;padding:0 14px 0 10px;display:inline-flex;gap:7px;align-items:center;font:500 13px/1 inherit;color:var(--coe);border:1px solid var(--line);background:var(--card)}
+.coebtn svg{width:16px;height:16px}
+.coebtn:hover{background:light-dark(#e6f4ea,#1e3a29);color:var(--coe)}
+.coebtn[aria-busy=true] svg{animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .tip{font-size:13px;color:var(--mute);margin:12px 4px}
 @media(max-width:700px){.panes{grid-template-columns:minmax(0,1fr)}.pane.o{border-left:0;border-top:1px solid var(--line)}textarea,#vt{font-size:20px}.langs span{padding:12px 14px}}
 </style>
@@ -50,7 +56,7 @@ button svg{width:22px;height:22px;fill:currentColor}
       <div class="pane"><textarea id="en" maxlength="5000" placeholder="Enter text" aria-label="Text to translate">Do you eat fish?</textarea>
         <div class="bar"><button id="clr" type="button" aria-label="Clear text"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg></button><span id="cnt">0 / 5,000</span></div></div>
       <div class="pane o"><div id="vt" aria-live="polite"></div><div id="say"></div>
-        <div class="bar"><span id="coe"></span><span id="cpd"></span><button id="cp" type="button" aria-label="Copy translation"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg></button></div></div>
+        <div class="bar"><span class="left"><button id="coebtn" class="coebtn" type="button" hidden><svg viewBox="410 14 772 772" aria-hidden="true"><path fill="#337957" fill-rule="evenodd" clip-rule="evenodd" d="M786.886 22.9033C790.107 14.1976 802.421 14.1978 805.643 22.9033L825.213 75.79C875.855 212.649 983.761 320.556 1120.62 371.198L1173.51 390.768C1182.21 393.989 1182.21 406.304 1173.51 409.525L1120.62 429.095C983.761 479.737 875.855 587.643 825.213 724.503L805.643 777.39C802.421 786.095 790.107 786.095 786.886 777.39L767.316 724.503C716.674 587.643 608.768 479.737 471.908 429.095L419.021 409.525C410.316 406.304 410.316 393.989 419.021 390.768L471.908 371.198C608.768 320.556 716.674 212.65 767.316 75.79L786.886 22.9033ZM796.265 272.595C726.494 272.595 669.934 329.155 669.934 398.926C669.934 468.696 726.494 525.257 796.265 525.257C866.035 525.257 922.595 468.696 922.596 398.926C922.596 329.155 866.035 272.595 796.265 272.595Z"/></svg><span>Check with Coe</span></button><span id="coe"></span></span><span id="cpd"></span><button id="cp" type="button" aria-label="Copy translation"><svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg></button></div></div>
     </div>
   </div>
   <p class="tip" id="tip">Click any word in the translation to see it below. Underlined words aren't in the dictionary.</p>
@@ -1034,19 +1040,23 @@ wordsEl.addEventListener("mouseleave", () => vt.querySelectorAll(".w.on").forEac
 // Coe: background context check. It only picks between options the rules found; it never writes the translation.
 const cache = new Map(); let timer, ctrl, seq = 0;
 function scheduleCoe() { clearTimeout(timer); if (COE_URL) timer = setTimeout(checkWithCoe, 900); }
-async function checkWithCoe() {
+async function checkWithCoe(force) {
+  clearTimeout(timer);
   const text = en.value, d = dir, my = ++seq;
+  const btn = $("coebtn");
   const points = Verari.choicePoints(text, d).slice(0, 24).map(p => ({ id: p.id, word: p.word, sentence: p.sentence, open: !!p.open, options: p.options.slice(0, 12) }));
-  if (!points.length) { $("coe").textContent = ""; return; }
-  const key = d + "|" + text; let picks = cache.get(key);
+  if (!points.length) { $("coe").textContent = force ? "Nothing to check: every word is certain" : ""; return; }
+  const key = d + "|" + text; if (force) cache.delete(key); let picks = cache.get(key);
   if (!picks) {
+    btn.setAttribute("aria-busy", "true");
     if (ctrl) ctrl.abort(); ctrl = new AbortController();
     $("coe").textContent = "Coe is checking the context…";
     try {
       const res = await fetch(COE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal, body: JSON.stringify({ dir: d, points, vocab: points.some(p => p.open) ? Verari.headwords() : [] }) });
       if (!res.ok) throw new Error(res.status);
       picks = (await res.json()).picks || {}; cache.set(key, picks);
-    } catch (e) { if (my === seq) $("coe").textContent = ""; return; }
+    } catch (e) { if (my === seq) { $("coe").textContent = force && e.name !== "AbortError" ? "Coe couldn't be reached" : ""; btn.removeAttribute("aria-busy"); } return; }
+    if (my === seq) btn.removeAttribute("aria-busy");
   }
   if (my !== seq || en.value !== text || dir !== d) return;
   Verari.OVR.en = {}; Verari.OVR.ve = {};
@@ -1063,6 +1073,8 @@ function setDir(d, moveText) {
   reset(); run();
 }
 $("swap").addEventListener("click", () => setDir(dir === "en" ? "ve" : "en", true));
+$("coebtn").hidden = !COE_URL;
+$("coebtn").addEventListener("click", () => { if (!en.value.trim()) return; reset(); run(true); checkWithCoe(true); });
 let t; en.addEventListener("input", () => { clearTimeout(t); reset(); t = setTimeout(() => run(), 150); });
 $("clr").addEventListener("click", () => { en.value = ""; reset(); run(); en.focus(); });
 $("cp").addEventListener("click", async () => { try { await navigator.clipboard.writeText(vt.textContent); $("cpd").textContent = "Copied"; } catch (e) { $("cpd").textContent = "Select the text to copy"; } setTimeout(() => $("cpd").textContent = "", 1500); });
