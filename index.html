@@ -573,6 +573,17 @@ code{background:var(--out);padding:1px 5px;border-radius:4px;font-family:ui-mono
       if (copTok) notes.add("Verari has no word for is / are: the describing word just follows (mawu wezu = the sea is blue).");
       return { parts, pattern: (whTok ? "question word + " : "") + "subject + describing word", imperative: false };
     }
+    // "Drivers, please slow down": a polite request names who it is for first, then a comma, then object + verb, se'ya
+    const addressee = ctx.polite && !ctx.question && !whTok && subj.length && verb && !tense && !neg && !verb.third && !verb.past &&
+      !(subj.length === 1 && subj[0].t === "pron" && subj[0].low !== "you");
+    if (addressee) {
+      const O2 = renderNP(objT, notes, true);
+      const who = subj.length === 1 && subj[0].low === "you" ? [] : renderNP(subj, notes);
+      if (who.length) { parts.push(...who); parts.push({ ve: ",", sep: true }); }
+      parts.push(...O2); if (comp) parts.push({ ve: comp.ve, src: comp }); parts.push({ ve: verb.ve, src: verb }); parts.push(...tailParts);
+      notes.add("A polite request has no subject, so who it is for goes first, followed by a comma.");
+      return { parts, pattern: (who.length ? "who it's for, " : "") + "object + verb, se'ya", imperative: true };
+    }
     // transitive / intransitive
     const O = renderNP(objT, notes, true);
     if (whTok && !whIsSubject) parts.push({ ve: whTok.ve, src: whTok, gloss: "question word in the missing slot" });
@@ -779,7 +790,18 @@ code{background:var(--out);padding:1px 5px;border-radius:4px;font-family:ui-mono
     if (/^ae,?\s+/.test(s)) { ae = true; s = s.replace(/^ae,?\s+/, ""); }
     const clauses = s.split(/\s*([;,])\s*/);
     const out = [], parts = [];
-    for (let c = 0; c < clauses.length; c += 2) {
+    const mk = txt => (txt.match(/"?[A-Za-z'][A-Za-z']*"?|\d+/g) || []).map(w0 => { const w = w0.replace(/"/g, ""), lw = w.toLowerCase(); if (G[lw]) { const [en, g, x] = G[lw]; return Object.assign({ w, en, g, kind: "gram" }, x || {}); } return /^\d+$/.test(w) ? { w, en: w, kind: "num" } : Object.assign({ w }, decodeWord(w)); });
+    let c0 = 0, who = "";
+    // a polite request may open with who it is for, then a comma
+    if (polite && clauses.length >= 3 && clauses[1] === ",") {
+      const first = mk(clauses[0]);
+      if (first.length && !first.some(t => t.g && ["past", "fut", "neg", "be"].includes(t.g))) {
+        first.forEach(t => parts.push(t));
+        const asNoun = first.map((t, k) => t.g ? t : (k > 0 && hasAdj(t)) ? asAdj(t) : asN(t));
+        who = npEnglish(asNoun, false).replace(/^the /, ""); c0 = 2;
+      }
+    }
+    for (let c = c0; c < clauses.length; c += 2) {
       const txt = clauses[c]; const sep = clauses[c + 1] || "";
       const toks = (txt.match(/"?[A-Za-z'][A-Za-z']*"?|\d+/g) || []).map(w0 => {
         const quoted = /^".*"$/.test(w0); const w = w0.replace(/"/g, "");
@@ -793,7 +815,8 @@ code{background:var(--out);padding:1px 5px;border-radius:4px;font-family:ui-mono
     }
     let en = out.join(" ").replace(/\s+([;,])/g, "$1").trim();
     if (ae) en = "Yes, " + en;
-    if (polite) en = "Please" + (/^[^ ]+,/.test(en) || /, /.test(en.split(" ").slice(0, 6).join(" ")) ? ", " : " ") + en.replace(/^\w/, ch => ch.toLowerCase());
+    if (polite && who) en = "Please, " + who + ", " + en.replace(/^\w/, ch => ch.toLowerCase());
+    else if (polite) en = "Please" + (/^[^ ]+,/.test(en) || /, /.test(en.split(" ").slice(0, 6).join(" ")) ? ", " : " ") + en.replace(/^\w/, ch => ch.toLowerCase());
     en = en.replace(/^\w/, ch => ch.toUpperCase());
     const phrase = /\u0000$/.test(en); en = en.replace(/\u0000/g, "");
     en += q ? (rhet ? ", surely?" : "?") : excl ? "!" : (phrase && !/[.]$/.test(raw.trim()) ? "" : ".");
